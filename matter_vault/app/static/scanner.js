@@ -1,19 +1,54 @@
 const $=id=>document.getElementById(id), video=document.querySelector('video'), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true});
 let stream, frame, payload, state, generation=0;
 function status(s){$('status').textContent=s;}
-function stop(){generation++;cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;$('preview').hidden=true;}
+function stop(){generation++;cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;$('preview').hidden=true;$('stop').hidden=true;}
+function render(){
+ if(!state)return;
+ const records=new Map(state.records.map(r=>[r.device_id,r]));
+ const present=new Set(state.devices.map(d=>d.id));
+ const linked=state.devices.filter(d=>records.has(d.id)).length;
+ $('total').textContent=state.error?'—':state.devices.length;
+ $('registered').textContent=state.records.length;
+ $('missing').textContent=state.error?'—':state.devices.length-linked;
+ $('list').replaceChildren();
+ const q=$('search').value.trim().toLowerCase(), groups=new Map();
+ function add(area,d,r){
+  if(q&&!(area+' '+d.name+' '+(d.model||'')).toLowerCase().includes(q))return;
+  if(!groups.has(area))groups.set(area,[]);
+  groups.get(area).push({d,r});
+ }
+ for(const d of state.devices)add(d.area,d,records.get(d.id));
+ for(const r of state.records)if(!present.has(r.device_id))add(state.error?'Registry unavailable':'Unlinked devices',{name:r.name,model:'Saved record'},r);
+ for(const [area,rows] of groups){
+  const h=document.createElement('h3');h.className='area-heading';h.textContent=area;$('list').append(h);
+  const group=document.createElement('div');group.className='card device-group';$('list').append(group);
+  for(const {d,r} of rows){
+   const row=document.createElement('div');row.className='device-row';
+   const icon=document.createElement('span');icon.className='device-icon';icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>';
+   const info=document.createElement('div');info.className='device-info';const name=document.createElement('div');name.className='device-name';name.textContent=d.name;info.append(name);
+   if(d.model){const m=document.createElement('div');m.className='device-meta';m.textContent=d.model;info.append(m);}
+   const tag=document.createElement('span');tag.className='device-status '+(r?'saved':'missing');tag.textContent=r?'Registered':'Missing QR';row.append(icon,info,tag);
+   if(r){const b=document.createElement('button');b.className='qr-action';b.textContent='Show QR';b.onclick=()=>{$('qrTitle').textContent=d.name;$('qr').src='api/qr/'+r.id;$('qr').hidden=false;$('hide').hidden=false;$('qrPanel').hidden=false;$('qrPanel').scrollIntoView({block:'nearest'});};row.append(b);}
+   group.append(row);
+  }
+ }
+ if(!groups.size){const p=document.createElement('p');p.className='muted';p.textContent=q?'No matching devices':state.error?'Device registry unavailable':'No Matter devices found';$('list').append(p);}
+}
 async function load(){
  const r=await fetch('api/state');if(!r.ok)throw Error('Unable to load vault');state=await r.json();
- $('device').replaceChildren();$('list').replaceChildren();
+ $('device').replaceChildren();
  const registered=new Set(state.records.map(r=>r.device_id));
- const map=new Map(state.devices.map(d=>[d.id,d]));
+ const areas=new Map();
  for(const d of state.devices.sort((a,b)=>(a.area+a.name).localeCompare(b.area+b.name))){
-  if(!registered.has(d.id)){let o=new Option(d.area+' — '+d.name,d.id);$('device').add(o);}
-  const row=document.createElement('div');row.textContent=d.area+' — '+d.name+(registered.has(d.id)?' · Saved':' · Missing QR');$('list').append(row);
+  if(registered.has(d.id))continue;
+  if(!areas.has(d.area)){const g=document.createElement('optgroup');g.label=d.area;areas.set(d.area,g);$('device').append(g);}
+  areas.get(d.area).append(new Option(d.name,d.id));
  }
- for(const r of state.records){const b=document.createElement('button');b.textContent='Show QR: '+(map.get(r.device_id)?.name||r.name+' (unlinked)');b.onclick=()=>{$('qr').src='api/qr/'+r.id;$('qr').hidden=false;$('hide').hidden=false;};$('list').append(b);}
- if(state.error)status(state.error);
+ $('save').disabled=!$('device').value;
+ render();if(state.error)status(state.error);
 }
+$('search').addEventListener('input',render);
+$('refresh').onclick=()=>load().catch(e=>status(e.message));
 function tick(){
  if(!stream)return;
  if(video.readyState>=2){
@@ -25,8 +60,8 @@ function tick(){
  }
  frame=requestAnimationFrame(tick);
 }
-async function start(){stop();const g=generation;payload=null;$('registration').hidden=true;try{if(typeof jsQR!=='function')throw Error('Local decoder unavailable');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(g!==generation){s.getTracks().forEach(t=>t.stop());return;}stream=s;video.srcObject=s;$('preview').hidden=false;await video.play();status('Scanning…');tick();}catch(e){if(g===generation){stop();status(e.name+': '+e.message);}}}
+async function start(){stop();const g=generation;payload=null;$('registration').hidden=true;try{if(typeof jsQR!=='function')throw Error('Local decoder unavailable');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(g!==generation){s.getTracks().forEach(t=>t.stop());return;}stream=s;video.srcObject=s;$('preview').hidden=false;$('stop').hidden=false;await video.play();status('Scanning…');tick();}catch(e){if(g===generation){stop();status(e.name+': '+e.message);}}}
 $('start').onclick=start;$('stop').onclick=()=>{stop();status('Stopped');};
-$('hide').onclick=()=>{$('qr').removeAttribute('src');$('qr').hidden=true;$('hide').hidden=true;};
-$('save').onclick=async()=>{if(!payload||!$('device').value)return;$('save').disabled=true;try{const r=await fetch('api/save',{method:'POST',headers:{'Content-Type':'application/json','X-Vault-CSRF':state.csrf},body:JSON.stringify({payload,device_id:$('device').value})});if(!r.ok)throw Error('Save failed: '+r.status);payload=null;$('registration').hidden=true;await load();await start();}catch(e){status(e.message);}finally{$('save').disabled=false;}};
+$('hide').onclick=()=>{$('qr').removeAttribute('src');$('qr').hidden=true;$('hide').hidden=true;$('qrPanel').hidden=true;};
+$('save').onclick=async()=>{if(!payload||!$('device').value)return;$('save').disabled=true;try{const r=await fetch('api/save',{method:'POST',headers:{'Content-Type':'application/json','X-Vault-CSRF':state.csrf},body:JSON.stringify({payload,device_id:$('device').value})});if(!r.ok)throw Error('Save failed: '+r.status);payload=null;$('registration').hidden=true;await load();await start();}catch(e){status(e.message);}finally{$('save').disabled=!$('device').value;}};
 window.addEventListener('pagehide',stop);load().catch(e=>status(e.message));
