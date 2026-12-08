@@ -38,12 +38,24 @@ function render(){
     const error=document.createElement('p');error.className='warning';error.hidden=true;error.textContent='Unable to load QR code. Close and try again.';
     img.onerror=()=>{img.hidden=true;error.hidden=false;};
     img.onload=()=>{img.hidden=false;error.hidden=true;};
-    panel.append(img,note,error);
-    function close(){panel.hidden=true;img.removeAttribute('src');b.textContent='Show QR';b.setAttribute('aria-expanded','false');}
+    const manual=document.createElement('div');manual.className='manual-code';
+    const label=document.createElement('span');label.textContent='Manual pairing code';
+    const digits=document.createElement('strong');digits.textContent='';
+    const copy=document.createElement('button');copy.textContent='Copy code';copy.disabled=true;
+    const feedback=document.createElement('p');feedback.className='muted';feedback.setAttribute('role','status');
+    let revision=0, code='';
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(code);feedback.textContent='Copied';}catch{feedback.textContent='Select and copy the code manually.';}};
+    manual.append(label,digits,copy,feedback);panel.append(img,manual,note,error);
+    async function loadManual(){
+     const current=++revision;digits.textContent='Loading…';copy.disabled=true;feedback.textContent='';
+     try{const response=await fetch('api/manual/'+r.id,{cache:'no-store'});if(!response.ok)throw Error();const result=await response.json();if(current!==revision||panel.hidden)return;code=result.code;digits.textContent=code;copy.disabled=false;}
+     catch{if(current===revision&&!panel.hidden)digits.textContent='Unavailable';}
+    }
+    function close(){revision++;code='';digits.textContent='';feedback.textContent='';copy.disabled=true;panel.hidden=true;img.removeAttribute('src');b.textContent='Show QR';b.setAttribute('aria-expanded','false');}
     b.onclick=()=>{
      if(!panel.hidden){close();return;}
      for(const other of $('list').querySelectorAll('button.qr-action[aria-expanded="true"]'))if(other!==b)other.click();
-     error.hidden=true;img.hidden=false;panel.hidden=false;b.textContent='Hide QR';b.setAttribute('aria-expanded','true');img.src='api/qr/'+r.id;
+     error.hidden=true;img.hidden=false;panel.hidden=false;b.textContent='Hide QR';b.setAttribute('aria-expanded','true');img.src='api/qr/'+r.id;loadManual();
     };
     row.append(b);item.append(panel);
    }

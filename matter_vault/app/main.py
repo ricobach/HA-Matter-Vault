@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import websockets, qrcode
-from matter import parse, PayloadError
+from matter import parse, PayloadError, manual_code
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 data = Path("/data")
@@ -88,6 +88,17 @@ async def save(req:Request):
         with db() as c: c.execute("INSERT INTO vault VALUES (?,?,?,?)",(rid,device_id,d["name"],encrypted))
     except sqlite3.IntegrityError: raise HTTPException(409,"Device already registered")
     return {"id":rid}
+
+@app.get("/api/manual/{rid}")
+def manual(rid:str):
+    with db() as c: r=c.execute("SELECT payload FROM vault WHERE id=?",(rid,)).fetchone()
+    if not r: raise HTTPException(404)
+    p=r["payload"]
+    payload=cipher.decrypt(p[:12],p[12:],rid.encode()).decode()
+    try:
+        return {"code":manual_code(payload)}
+    except PayloadError:
+        raise HTTPException(422,"Manual pairing code unavailable") from None
 
 @app.get("/api/qr/{rid}")
 def qr(rid:str):
