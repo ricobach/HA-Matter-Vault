@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import websockets, qrcode
-from matter import parse
+from matter import parse, PayloadError
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 data = Path("/data")
@@ -75,6 +75,8 @@ async def save(req:Request):
         body=await req.json()
         payload=body["payload"]; device_id=body["device_id"]
         parse(payload)
+    except PayloadError as exc:
+        raise HTTPException(400,str(exc)) from None
     except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
         raise HTTPException(400,"Invalid Matter payload")
     ds=await devices()
