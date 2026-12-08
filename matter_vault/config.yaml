@@ -1,5 +1,5 @@
 name: Matter Vault
-version: "0.1.6"
+version: "0.1.7"
 slug: matter_vault
 description: Offline Matter commissioning code vault
 arch: [amd64, aarch64]
