@@ -71,6 +71,22 @@ async def state():
     except Exception: ds=[]; error="Home Assistant registry unavailable"
     return {"csrf":csrf,"devices":ds,"records":records,"error":error}
 
+@app.post("/api/validate")
+async def validate_payload(req:Request):
+    try:
+        raw = bytearray()
+        async for chunk in req.stream():
+            if len(raw) + len(chunk) > 4096:
+                raise HTTPException(413,"Payload too large")
+            raw.extend(chunk)
+        body = json.loads(raw)
+        parse(body["payload"])
+    except PayloadError as exc:
+        raise HTTPException(400,str(exc)) from None
+    except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
+        raise HTTPException(400,"Invalid Matter payload") from None
+    return {"valid":True}
+
 @app.post("/api/save")
 async def save(req:Request):
     try:
