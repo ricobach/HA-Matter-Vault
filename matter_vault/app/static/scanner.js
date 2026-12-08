@@ -28,8 +28,26 @@ function render(){
    const info=document.createElement('div');info.className='device-info';const name=document.createElement('div');name.className='device-name';name.textContent=d.name;info.append(name);
    if(d.model){const m=document.createElement('div');m.className='device-meta';m.textContent=d.model;info.append(m);}
    const tag=document.createElement('span');tag.className='device-status '+(r?'saved':'missing');tag.textContent=r?'Registered':'Missing QR';row.append(icon,info,tag);
-   if(r){const b=document.createElement('button');b.className='qr-action';b.textContent='Show QR';b.onclick=()=>{$('qrTitle').textContent=d.name;$('qr').src='api/qr/'+r.id;$('qr').hidden=false;$('hide').hidden=false;$('qrPanel').hidden=false;$('qrPanel').scrollIntoView({block:'nearest'});};row.append(b);}
-   group.append(row);
+   const item=document.createElement('div');item.className='device-item';item.append(row);
+   if(r){
+    const b=document.createElement('button');b.className='qr-action';b.textContent='Show QR';b.setAttribute('aria-expanded','false');
+    const panel=document.createElement('section');panel.className='inline-qr';panel.id='qr-'+r.id;panel.hidden=true;
+    b.setAttribute('aria-controls',panel.id);
+    const img=document.createElement('img');img.alt='Commissioning QR code for '+d.name;
+    const note=document.createElement('p');note.className='muted';note.textContent='Keep this commissioning code private.';
+    const error=document.createElement('p');error.className='warning';error.hidden=true;error.textContent='Unable to load QR code. Close and try again.';
+    img.onerror=()=>{img.hidden=true;error.hidden=false;};
+    img.onload=()=>{img.hidden=false;error.hidden=true;};
+    panel.append(img,note,error);
+    function close(){panel.hidden=true;img.removeAttribute('src');b.textContent='Show QR';b.setAttribute('aria-expanded','false');}
+    b.onclick=()=>{
+     if(!panel.hidden){close();return;}
+     for(const other of $('list').querySelectorAll('button.qr-action[aria-expanded="true"]'))if(other!==b)other.click();
+     error.hidden=true;img.hidden=false;panel.hidden=false;b.textContent='Hide QR';b.setAttribute('aria-expanded','true');img.src='api/qr/'+r.id;
+    };
+    row.append(b);item.append(panel);
+   }
+   group.append(item);
   }
  }
  if(!groups.size){const p=document.createElement('p');p.className='muted';p.textContent=q?'No matching devices':state.error?'Device registry unavailable':'No Matter devices found';$('list').append(p);}
@@ -62,6 +80,5 @@ function tick(){
 }
 async function start(){stop();const g=generation;payload=null;$('registration').hidden=true;try{if(typeof jsQR!=='function')throw Error('Local decoder unavailable');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(g!==generation){s.getTracks().forEach(t=>t.stop());return;}stream=s;video.srcObject=s;$('preview').hidden=false;$('stop').hidden=false;await video.play();status('Scanning…');tick();}catch(e){if(g===generation){stop();status(e.name+': '+e.message);}}}
 $('start').onclick=start;$('stop').onclick=()=>{stop();status('Stopped');};
-$('hide').onclick=()=>{$('qr').removeAttribute('src');$('qr').hidden=true;$('hide').hidden=true;$('qrPanel').hidden=true;};
 $('save').onclick=async()=>{if(!payload||!$('device').value)return;$('save').disabled=true;try{const r=await fetch('api/save',{method:'POST',headers:{'Content-Type':'application/json','X-Vault-CSRF':state.csrf},body:JSON.stringify({payload,device_id:$('device').value})});if(!r.ok){const err=await r.json().catch(()=>null);throw Error('Save failed ('+r.status+'): '+(typeof err?.detail==='string'?err.detail:'Request rejected'));}payload=null;$('registration').hidden=true;await load();await start();}catch(e){status(e.message);}finally{$('save').disabled=!$('device').value;}};
 window.addEventListener('pagehide',stop);load().catch(e=>status(e.message));
