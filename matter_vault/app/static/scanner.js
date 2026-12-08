@@ -48,7 +48,7 @@ function render(){
     manual.append(label,digits,copy,feedback);panel.append(img,manual,note,error);
     async function loadManual(){
      const current=++revision;digits.textContent='Loading…';copy.disabled=true;feedback.textContent='';
-     try{const response=await fetch('api/manual/'+r.id,{cache:'no-store'});if(!response.ok)throw Error();const result=await response.json();if(current!==revision||panel.hidden)return;code=result.code;digits.textContent=code;copy.disabled=false;}
+     try{const response=await fetch('api/manual/'+r.id,{cache:'no-store'});if(!response.ok)throw Error();const result=await response.json();if(current!==revision||panel.hidden)return;code=result.code;digits.textContent=code.length===11?code.slice(0,4)+'-'+code.slice(4,7)+'-'+code.slice(7):code;copy.disabled=false;}
      catch{if(current===revision&&!panel.hidden)digits.textContent='Unavailable';}
     }
     function close(){revision++;code='';digits.textContent='';feedback.textContent='';copy.disabled=true;panel.hidden=true;img.removeAttribute('src');b.textContent='Show QR';b.setAttribute('aria-expanded','false');}
