@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id), video=document.querySelector('video'), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true});
-let stream, frame, payload, state, generation=0;
+let stream, frame, payload, state, generation=0, scanSource='camera', saving=false;
 function status(s){$('status').textContent=s;}
 function stop(){generation++;cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;$('preview').hidden=true;$('stop').hidden=true;}
 function render(){
@@ -90,7 +90,51 @@ function tick(){
  }
  frame=requestAnimationFrame(tick);
 }
-async function start(){stop();const g=generation;payload=null;$('registration').hidden=true;try{if(typeof jsQR!=='function')throw Error('Local decoder unavailable');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(g!==generation){s.getTracks().forEach(t=>t.stop());return;}stream=s;video.srcObject=s;$('preview').hidden=false;$('stop').hidden=false;await video.play();status('Scanning…');tick();}catch(e){if(g===generation){stop();status(e.name+': '+e.message);}}}
-$('start').onclick=start;$('stop').onclick=()=>{stop();status('Stopped');};
-$('save').onclick=async()=>{if(!payload||!$('device').value)return;$('save').disabled=true;try{const r=await fetch('api/save',{method:'POST',headers:{'Content-Type':'application/json','X-Vault-CSRF':state.csrf},body:JSON.stringify({payload,device_id:$('device').value})});if(!r.ok){const err=await r.json().catch(()=>null);throw Error('Save failed ('+r.status+'): '+(typeof err?.detail==='string'?err.detail:'Request rejected'));}payload=null;$('registration').hidden=true;await load();await start();}catch(e){status(e.message);}finally{$('save').disabled=!$('device').value;}};
+async function start(){if(saving)return;scanSource='camera';stop();const g=generation;payload=null;$('registration').hidden=true;try{if(typeof jsQR!=='function')throw Error('Local decoder unavailable');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(g!==generation){s.getTracks().forEach(t=>t.stop());return;}stream=s;video.srcObject=s;$('preview').hidden=false;$('stop').hidden=false;await video.play();status('Scanning…');tick();}catch(e){if(g===generation){stop();status(e.name+': '+e.message);}}}
+$('start').onclick=start;
+$('scan-photo').onclick=()=>{if(!saving)$('qr-photo').click();};
+$('qr-photo').onchange=async()=>{
+ const file=$('qr-photo').files[0];$('qr-photo').value='';
+ if(!file||saving)return;
+ stop();const g=generation;scanSource='photo';payload=null;$('registration').hidden=true;
+ status('Scanning photo…');
+ let url, work;
+ try{
+  if(typeof jsQR!=='function')throw Error('Local decoder unavailable');
+  if(file.size>32*1024*1024)throw Error('Photo is too large (maximum 32 MiB). Crop it and try again.');
+  url=URL.createObjectURL(file);
+  const img=new Image();
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Unable to open image. Try JPEG or PNG.'));img.src=url;});
+  if(g!==generation)return;
+  work=document.createElement('canvas');
+  const wc=work.getContext('2d',{willReadFrequently:true});
+  if(!wc||!img.naturalWidth||!img.naturalHeight)throw Error('Unable to read image.');
+  let nonMatter=false;
+  // Try the complete image at several scales, then overlapping crops.
+  const w=img.naturalWidth,h=img.naturalHeight;
+  const regions=[[0,0,w,h]];
+  for(const y of [0,.33])for(const x of [0,.33])regions.push([Math.floor(w*x),Math.floor(h*y),Math.floor(w*.67),Math.floor(h*.67)]);
+  for(const [x,y,rw,rh] of regions){
+   if(!rw||!rh)continue;
+   for(const maxEdge of [1600,2800,800]){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(g!==generation)return;
+    const scale=Math.min(1,maxEdge/Math.max(rw,rh));
+    work.width=Math.max(1,Math.round(rw*scale));work.height=Math.max(1,Math.round(rh*scale));
+    wc.fillStyle='#fff';wc.fillRect(0,0,work.width,work.height);wc.drawImage(img,x,y,rw,rh,0,0,work.width,work.height);
+    const pixels=wc.getImageData(0,0,work.width,work.height);
+    const code=jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'});
+    if(code?.data.startsWith('MT:')){
+     payload=code.data;$('registration').hidden=false;status('Matter QR detected in photo. Select the device.');
+     return;
+    }
+    if(code)nonMatter=true;
+   }
+  }
+  status(nonMatter?'QR detected, but no Matter code found. Crop around the Matter QR and try again.':'No QR code found. Try a sharper photo or crop closely around the QR code.');
+ }catch(e){if(g===generation)status(e.message);}
+ finally{if(url)URL.revokeObjectURL(url);if(work){work.width=1;work.height=1;}}
+};
+$('stop').onclick=()=>{stop();status('Stopped');};
+$('save').onclick=async()=>{if(saving||!payload||!$('device').value)return;saving=true;$('save').disabled=true;$('start').disabled=true;$('scan-photo').disabled=true;const source=scanSource;try{const r=await fetch('api/save',{method:'POST',headers:{'Content-Type':'application/json','X-Vault-CSRF':state.csrf},body:JSON.stringify({payload,device_id:$('device').value})});if(!r.ok){const err=await r.json().catch(()=>null);throw Error('Save failed ('+r.status+'): '+(typeof err?.detail==='string'?err.detail:'Request rejected'));}payload=null;$('registration').hidden=true;await load();if(source==='photo'){status('Device saved. Choose another photo or scan with the camera.');}else{saving=false;await start();}}catch(e){status(e.message);}finally{saving=false;$('start').disabled=false;$('scan-photo').disabled=false;$('save').disabled=!$('device').value;}};
 window.addEventListener('pagehide',stop);load().catch(e=>status(e.message));
