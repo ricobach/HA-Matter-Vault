@@ -7,6 +7,8 @@ from fastapi.staticfiles import StaticFiles
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import websockets, qrcode
 from matter import parse, PayloadError, manual_code
+from backup import LIMIT, BackupError, export_backup, load_backup, merge
+from starlette.concurrency import run_in_threadpool
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 data = Path("/data")
@@ -107,5 +109,59 @@ def qr(rid:str):
     p=r["payload"]; payload=cipher.decrypt(p[:12],p[12:],rid.encode()).decode()
     buf=io.BytesIO(); qrcode.make(payload).save(buf,format="PNG")
     return Response(buf.getvalue(),media_type="image/png")
+
+async def backup_request(req):
+    raw = bytearray()
+    async for chunk in req.stream():
+        if len(raw) + len(chunk) > LIMIT + 65536:
+            raise HTTPException(413,"Backup exceeds size limit")
+        raw.extend(chunk)
+    try:
+        body = json.loads(raw)
+        if not isinstance(body,dict):
+            raise ValueError()
+        return body
+    except (ValueError, UnicodeError):
+        raise HTTPException(400,"Invalid JSON request") from None
+
+def make_backup(body):
+    mode = body.get("mode")
+    password = body.get("password")
+    if mode not in ("plain","encrypted") or (mode == "encrypted" and not isinstance(password,str)):
+        raise BackupError("Choose a backup format and password")
+    with db() as c:
+        records = []
+        for r in c.execute("SELECT id,device_id,name,payload FROM vault ORDER BY id"):
+            p = r["payload"]
+            records.append({"id":r["id"],"device_id":r["device_id"],"name":r["name"],
+                            "payload":cipher.decrypt(p[:12],p[12:],r["id"].encode()).decode()})
+    return export_backup(records,password if mode == "encrypted" else None)
+
+@app.post("/api/backup/export")
+async def backup_export(req:Request):
+    body = await backup_request(req)
+    try:
+        content = await run_in_threadpool(make_backup,body)
+    except BackupError as exc:
+        raise HTTPException(400,str(exc)) from None
+    return Response(content,media_type="application/json",
+                    headers={"Content-Disposition":"attachment; filename=matter-vault-backup.json"})
+
+def import_backup(body):
+    records = load_backup(body.get("backup"),body.get("password"))
+    preview = body.get("preview")
+    if type(preview) is not bool:
+        raise BackupError("Specify preview or merge")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        return merge(c,cipher,records,preview)
+
+@app.post("/api/backup/import")
+async def backup_import(req:Request):
+    body = await backup_request(req)
+    try:
+        return await run_in_threadpool(import_backup,body)
+    except BackupError as exc:
+        raise HTTPException(400,str(exc)) from None
 
 app.mount("/static",StaticFiles(directory="static"),name="static")

@@ -1,9 +1,23 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Matter Vault</title><link rel="icon" href="static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="static/style.css"><script defer src="static/jsQR.js"></script><script defer src="static/scanner.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Matter Vault</title><link rel="icon" href="static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="static/style.css"><script defer src="static/jsQR.js"></script><script defer src="static/scanner.js"></script><script defer src="static/backup.js"></script></head>
 <body><main>
 <header class="page-header"><div class="brand"><img src="static/logo.svg" alt=""></div><div><h1>Matter Vault</h1><p>Commissioning codes and device recovery</p></div></header>
 <section class="summary" aria-label="Device summary"><div class="card"><span>Matter devices</span><strong id="total">—</strong></div><div class="card"><span>Registered</span><strong id="registered" class="success">—</strong></div><div class="card"><span>Missing QR</span><strong id="missing" class="warning">—</strong></div></section>
 <section class="card scanner"><h2>Register a device</h2><p class="muted">Scan the original Matter QR code and select its corresponding device.</p><div class="actions"><button id="start" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M4 12h16"/></svg>Scan QR code</button><button id="stop" hidden>Stop scanner</button></div><p id="status" role="status" class="muted"></p><div id="preview" hidden><video playsinline muted></video><canvas></canvas><div class="guide" aria-hidden="true"></div></div><section id="registration" hidden><label for="device">Home Assistant device</label><select id="device"></select><button id="save" class="primary">Save and scan next</button></section></section>
 <section class="devices"><header class="section-header"><h2>Devices</h2><button id="refresh" class="secondary">Refresh</button></header><label class="search-label" for="search">Search devices</label><input id="search" type="search" placeholder="Search by name, area or model"><div id="list" aria-live="polite"></div></section>
+<section class="card backup-card">
+<h2>Backup &amp; restore</h2><p class="muted">Export your saved codes or merge a backup into this vault.</p>
+<details><summary>Export backup</summary>
+<label for="backup-format">Format</label><select id="backup-format"><option value="plain">Plain JSON</option><option value="encrypted">Password-encrypted JSON</option></select>
+<p id="plain-warning" class="warning">Plain JSON contains commissioning credentials. Keep the file private.</p>
+<div id="export-password-box" hidden><label for="export-password">Backup password (minimum 12 characters)</label><input id="export-password" type="password" autocomplete="new-password"><label for="export-confirm">Confirm password</label><input id="export-confirm" type="password" autocomplete="new-password"></div>
+<button id="backup-export" class="primary">Download backup</button><a id="backup-download" hidden download="matter-vault-backup.json">Download prepared file</a>
+</details>
+<details><summary>Import / merge backup</summary><p class="muted">Existing records are never overwritten. Preview before merging.</p>
+<label for="backup-file">Backup file</label><input id="backup-file" type="file" accept=".json,application/json">
+<div id="import-password-box" hidden><label for="import-password">Backup password</label><input id="import-password" type="password" autocomplete="off"></div>
+<div class="actions"><button id="backup-preview">Preview merge</button><button id="backup-merge" class="primary" disabled>Merge records</button></div>
+<div id="merge-result" aria-live="polite"></div></details>
+<p id="backup-status" role="status" class="muted"></p></section>
 <footer>Stored locally · No cloud connection required</footer>
 </main></body></html>
